@@ -1,0 +1,44 @@
+---
+- name: Deploy customizable site with Nginx
+  hosts: webservers
+  become: true
+
+  vars:
+    app_name: "Weather Portal"
+    root_dir: "/var/www/weather-app"
+    nginx_port: 9090
+
+  tasks:
+    - name: Ensure site root directory exists
+      ansible.builtin.file:
+        path: "{{ root_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Deploy index.html from template
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: "{{ root_dir }}/index.html"
+        mode: '0644'
+
+    - name: Deploy Nginx site config from template
+      ansible.builtin.template:
+        src: templates/nginx.conf.j2
+        dest: /etc/nginx/sites-available/weather-app.conf
+        mode: '0644'
+
+    - name: Enable site config
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/weather-app.conf
+        dest: /etc/nginx/sites-enabled/weather-app.conf
+        state: link
+
+    - name: Remove default Nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
