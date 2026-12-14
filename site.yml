@@ -4,41 +4,64 @@
   become: true
 
   vars:
-    app_name: "Weather Portal"
-    root_dir: "/var/www/weather-app"
-    nginx_port: 9090
+    base_packages:
+      - nginx
+      - git
+      - curl
+      - htop
+
+    site_config:
+      app_name: "Weather Portal"
+      root_dir: "/var/www/weather-app"
+      nginx_port: 9090
 
   tasks:
-    - name: Ensure site root directory exists
-      ansible.builtin.file:
-        path: "{{ root_dir }}"
-        state: directory
-        mode: '0755'
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: "{{ item }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      loop: "{{ base_packages }}"
 
-    - name: Deploy index.html from template
-      ansible.builtin.template:
-        src: templates/index.html.j2
-        dest: "{{ root_dir }}/index.html"
-        mode: '0644'
+    - name: Configure Nginx site
+      when: ansible_os_family == "Debian"
+      block:
+        - name: Ensure site root directory exists
+          ansible.builtin.file:
+            path: "{{ site_config.root_dir }}"
+            state: directory
+            mode: '0755'
 
-    - name: Deploy Nginx site config from template
-      ansible.builtin.template:
-        src: templates/nginx.conf.j2
-        dest: /etc/nginx/sites-available/weather-app.conf
-        mode: '0644'
+        - name: Deploy index.html from template
+          ansible.builtin.template:
+            src: templates/index.html.j2
+            dest: "{{ site_config.root_dir }}/index.html"
+            mode: '0644'
 
-    - name: Enable site config
-      ansible.builtin.file:
-        src: /etc/nginx/sites-available/weather-app.conf
-        dest: /etc/nginx/sites-enabled/weather-app.conf
-        state: link
+        - name: Deploy Nginx site config from template
+          ansible.builtin.template:
+            src: templates/nginx.conf.j2
+            dest: /etc/nginx/sites-available/weather-app.conf
+            mode: '0644'
+          notify: "reload nginx"
 
-    - name: Remove default Nginx site
-      ansible.builtin.file:
-        path: /etc/nginx/sites-enabled/default
-        state: absent
+        - name: Enable site config
+          ansible.builtin.file:
+            src: /etc/nginx/sites-available/weather-app.conf
+            dest: /etc/nginx/sites-enabled/weather-app.conf
+            state: link
+          notify: "reload nginx"
 
-    - name: Reload Nginx
+        - name: Remove default Nginx site
+          ansible.builtin.file:
+            path: /etc/nginx/sites-enabled/default
+            state: absent
+          notify: "reload nginx"
+
+  handlers:
+    - name: Reload Nginx service
       ansible.builtin.service:
         name: nginx
         state: reloaded
+      listen: "reload nginx"

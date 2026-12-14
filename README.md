@@ -10,24 +10,6 @@
 - `remove-git.yml` — удаление Git (`state: absent`).
 - `Dockerfile` — образ Ubuntu с SSH для тестовых серверов.
 
-## Проверки
-
-- `ansible-inventory -i inventory.ini --graph` — дерево групп: `webservers` → `staging` (web1) + `production` (web2), `localhost` в `ungrouped`.
-- `ansible webservers -i inventory.ini -m ping` — `pong` от обоих серверов.
-- `ansible staging -i inventory.ini -m ping` — только web1.
-- `ansible webservers -i inventory.ini -m ping --limit web2` — только web2.
-- `ansible localhost -i inventory.ini -m ping` — `pong` локально.
-- Пользователь SSH задан в `inventory.ini` (`ansible_user`), адреса — только там, в плейбуках их нет.
-
-## Идемпотентность
-
-- Повторный `playbook.yml` → `changed=0`.
-- Повторный `remove-git.yml` → `changed=0`.
-
-## Nginx в Docker
-
-Контейнеры без systemd, поэтому `systemctl is-active nginx` неприменим. Работоспособность подтверждена через `pgrep -a nginx` (мастер-процесс и воркеры запущены) и `curl` (HTTP 200). После удаления Git Nginx продолжает работать.
-
 ## Запуск
 
 ```bash
@@ -35,3 +17,35 @@ ansible-playbook -i inventory.ini playbook.yml
 ansible-playbook -i inventory.ini install-git.yml
 ansible-playbook -i inventory.ini remove-git.yml
 ```
+
+
+
+## Настраиваемый сайт на Nginx (templates)
+
+Плейбук `site.yml` разворачивает сайт с параметрами из переменных:
+- `app_name` — название сайта (подставляется в HTML и конфиг);
+- `root_dir` — каталог сайта (по умолчанию `/var/www/weather-app`);
+- `nginx_port` — порт прослушивания (по умолчанию `8080`).
+
+### Состав
+- `templates/index.html.j2` — HTML-страница с `{{ app_name }}` и `{{ root_dir }}`.
+- `templates/nginx.conf.j2` — конфиг Nginx с `{{ nginx_port }}` и `{{ root_dir }}`.
+- `site.yml` — создаёт каталог, рендерит страницу и конфиг, включает сайт и перечитывает Nginx.
+
+### Запуск
+```bash
+ansible-playbook -i inventory.ini site.yml
+```
+
+## Ansible: циклы, блоки и обработчики
+
+Плейбук `site.yml` оптимизирован:
+- **Переменные (мапа)**: параметры сайта вынесены в словарь `site_config` (название, каталог, порт).
+- **Циклы (`loop`)**: пакеты (`nginx`, `git`, `curl`, `htop`) заданы списком и устанавливаются одной задачей.
+- **Блоки (`block` + `when`)**: задачи настройки сайта сгруппированы и выполняются только для ОС семейства Debian.
+- **Обработчики (`handler` + `listen`)**: перезагрузка Nginx вынесена в хендлер, который срабатывает по событию `notify: "reload nginx"` только при изменении конфигурации.
+
+### Состав
+- `site.yml` — установка пакетов циклом, настройка сайта в блоке с условием, вызов хендлера при изменениях.
+- `templates/index.html.j2` — использует `{{ site_config.app_name }}` и `{{ site_config.root_dir }}`.
+- `templates/nginx.conf.j2` — использует `{{ site_config.nginx_port }}` и `{{ site_config.root_dir }}`.
